@@ -380,7 +380,7 @@ class RemarkTrainingActivity : ComponentActivity() {
             try {
                 val records = withContext(Dispatchers.IO) { db.confirmed() }
                 require(records.isNotEmpty()) { "没有已确认样本可导出" }
-                val lines = records.joinToString("\\n") { sample ->
+                val lines = records.joinToString("\n") { sample ->
                     JSONObject()
                         .put("sample_id", sample.id)
                         .put("task", "remark_to_structured_fields")
@@ -390,7 +390,7 @@ class RemarkTrainingActivity : ComponentActivity() {
                         .put("target_json", JSONObject(sample.goldJson))
                         .put("source_image_name", File(sample.imagePath).name)
                         .toString()
-                } + "\\n"
+                } + "\n"
                 contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(lines) }
                     ?: error("无法创建导出文件")
                 status.text = "导出完成：" + records.size + " 条人工确认样本。请脱敏后再上传训练仓库。"
