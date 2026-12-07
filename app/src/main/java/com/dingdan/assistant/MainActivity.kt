@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
         body.addView(actionButton("打开 OCR 诊断探针中心", 0xFF8A5A9E.toInt()) { startActivity(Intent(this, OcrDiagnosticActivity::class.java)) })
         body.addView(actionButton("导出最近一次流程日志", 0xFF246B8E.toInt()) { exportLatestPipelineTrace() })
         body.addView(actionButton("打开 YOLO 训练中心", 0xFF426B55.toInt()) { startActivity(Intent(this, YoloTrainingActivity::class.java)) })
+        body.addView(actionButton("打开历史订单备注训练工作台", 0xFF7653A5.toInt()) { startActivity(Intent(this, RemarkTrainingActivity::class.java)) })
 
         body.addView(section("验收中心", ink))
         body.addView(text("本机自检覆盖：单价公式、保守决策、哈希差异、文本归一化。真实识别率和提醒准确率需用标注订单/视频验收。", 12f, muted))
