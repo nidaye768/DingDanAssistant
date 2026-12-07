@@ -14,6 +14,8 @@ import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.paddle.ocr.PaddleOCR
+import com.paddle.ocr.util.OpenCVUtils
 import kotlinx.coroutines.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -45,6 +47,7 @@ class RemarkTrainingActivity : ComponentActivity() {
     private lateinit var goldJson: EditText
     private lateinit var selectedLabel: TextView
     private var selectedId: Long? = null
+    @Volatile private var paddleOcr: PaddleOCR? = null
     private var busy = false
 
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -221,11 +224,32 @@ class RemarkTrainingActivity : ComponentActivity() {
 
     private suspend fun runOcr(id: Long) {
         val sample = db.get(id) ?: return
-        val bitmap = BitmapFactory.decodeFile(sample.imagePath) ?: return
+        val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(sample.imagePath) } ?: return
         val recognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
         try {
-            val text = recognizer.process(InputImage.fromBitmap(bitmap, 0)).awaitResult().text
-            db.update(id, mapOf("ocr_raw" to text, "corrected_text" to text))
+            var ppText = ""
+            var ppError = ""
+            try {
+                ppText = withContext(Dispatchers.IO) {
+                    val engine = paddleOcr ?: run {
+                        System.loadLibrary("opencv_java4")
+                        check(OpenCVUtils.init(this@RemarkTrainingActivity)) { "OpenCV 初始化失败" }
+                        PaddleOCR.create(this@RemarkTrainingActivity).also { paddleOcr = it }
+                    }
+                    engine.recognize(bitmap).results.joinToString("\n") { it.text }.trim()
+                }
+            } catch (e: Exception) {
+                ppError = e.localizedMessage ?: e.javaClass.simpleName
+            }
+            val mlText = recognizer.process(InputImage.fromBitmap(bitmap, 0)).awaitResult().text
+            val evidence = JSONObject()
+                .put("pp_ocr_v6", ppText)
+                .put("pp_error", ppError)
+                .put("ml_kit_chinese", mlText)
+                .put("agreement", ppText.isNotBlank() && ppText == mlText)
+                .toString()
+            val editable = if (mlText.isNotBlank()) mlText else ppText
+            db.update(id, mapOf("ocr_raw" to evidence, "corrected_text" to editable))
         } finally {
             recognizer.close()
             bitmap.recycle()
@@ -246,7 +270,7 @@ class RemarkTrainingActivity : ComponentActivity() {
                 setBackgroundColor(if (sample.id == selectedId) 0xFFDCEAF2.toInt() else -1)
             }
             val info = TextView(this).apply {
-                text = "#" + sample.id + "  " + typeLabel(sample.type) + "  " + sample.status + "\\n" + sample.displayName
+                text = "#" + sample.id + "  " + typeLabel(sample.type) + "  " + sample.status + "\n" + sample.displayName
                 textSize = 12f
                 setTextColor(0xFF17212B.toInt())
                 setPadding(dp(6), dp(8), dp(6), dp(8))
@@ -387,6 +411,11 @@ class RemarkTrainingActivity : ComponentActivity() {
         super.onDestroy()
         scope.cancel()
         db.close()
+        val engine = paddleOcr
+        paddleOcr = null
+        if (engine != null) CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try { engine.release() } catch (_: Exception) { }
+        }
     }
 }
 
